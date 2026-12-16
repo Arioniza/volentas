@@ -283,6 +283,10 @@ body{font-family:'DM Sans',sans-serif;background:#f4f7f4;color:var(--td);min-hei
 <!-- NEUE RECHNUNG -->
 <div id="rechnung" class="pg">
   <div class="ph"><div class="pt" id="r-titel">Neue Rechnung</div><button class="btn bto" onclick="goTo('dashboard')">← Zurück</button></div>
+  <div style="display:flex;gap:8px;margin-bottom:1rem;">
+    <button type="button" id="r-art-rein" class="btn btp" style="flex:1;justify-content:center;" onclick="rArt('reinigung')">🧽 Reinigung</button>
+    <button type="button" id="r-art-trans" class="btn bto" style="flex:1;justify-content:center;" onclick="rArt('transport')">🚚 Transport</button>
+  </div>
   <div class="card">
     <div class="ct">Kundendaten</div>
     <div class="fgrp" style="margin-bottom:1rem;">
@@ -296,7 +300,7 @@ body{font-family:'DM Sans',sans-serif;background:#f4f7f4;color:var(--td);min-hei
       <div class="fgrp"><label>Kontaktperson</label><input id="r-kontakt" type="text" placeholder="Herr Thomas Schaffer"></div>
       <div class="fgrp"><label>Strasse &amp; Nr.</label><input id="r-strasse" type="text" placeholder="Bahnhofplatz 1"></div>
       <div class="fgrp"><label>PLZ / Ort</label><input id="r-plzort" type="text" placeholder="8953 Dietikon"></div>
-      <div class="fgrp"><label>Objekt / Standort</label><input id="r-objekt" type="text" placeholder="Grundreinigung Bahnhofplatz 1"></div>
+      <div class="fgrp"><label id="r-objekt-lbl">Objekt / Standort</label><input id="r-objekt" type="text" placeholder="Grundreinigung Bahnhofplatz 1"></div>
       <div class="fgrp"><label>E-Mail Kunde</label><input id="r-email" type="email" placeholder="kunde@firma.ch"></div>
     </div>
     <div class="fg">
@@ -304,10 +308,27 @@ body{font-family:'DM Sans',sans-serif;background:#f4f7f4;color:var(--td);min-hei
       <div></div>
     </div>
   </div>
+  <div class="card" id="r-transport" style="display:none;">
+    <div class="ct">Transport</div>
+    <div class="fg">
+      <div class="fgrp"><label>Abholort / Start *</label><input id="r-t-start" type="text" placeholder="z.B. Hofackerstrasse 40a, Muttenz"></div>
+      <div class="fgrp"><label>Abrechnung</label>
+        <select id="r-t-abr">
+          <option value="stunde">Pro Stunde</option>
+          <option value="km">Pro Kilometer</option>
+          <option value="pauschal">Pauschal</option>
+        </select>
+      </div>
+    </div>
+    <div class="fgrp" style="margin-top:.75rem;"><label>Lieferstopps * (eine Adresse pro Zeile, jeder Stopp bekommt eine eigene Bestätigung)</label>
+      <textarea id="r-t-stopps" style="min-height:120px;" placeholder="Bahnhofstrasse 65, 4663 Aarburg&#10;Rothenburgstrasse 12, 6020 Emmenbrücke&#10;..."></textarea>
+    </div>
+    <div class="fgrp" style="margin-top:.75rem;"><label>Ware / Was wird transportiert? *</label><input id="r-t-ware" type="text" placeholder="z.B. Getränke und Snacks, 7,5-t-LKW"></div>
+  </div>
   <div class="card">
     <div class="ct">Leistungen &amp; Betrag</div>
     <div class="fg1" style="margin-bottom:1rem;">
-      <div class="fgrp"><label>Beschreibung der Arbeiten</label>
+      <div class="fgrp"><label id="r-leistung-lbl">Beschreibung der Arbeiten</label>
         <textarea id="r-leistung" placeholder="z.B. Grundreinigung, Lamellen und Fenster, Malerarbeiten Fumoire" style="min-height:90px;"></textarea>
       </div>
     </div>
@@ -1124,8 +1145,23 @@ function isoAusDatum(d){ var m=String(d||'').match(/^(\d{1,2})\.(\d{1,2})\.(\d{4
 // Alle Positionen als ein Text (aeltere Eintraege haben mehrere Positionen)
 function posText(d){ return (d.pos||[]).map(function(p){ return p.desc||''; }).filter(Boolean).join('\n'); }
 
-var R_FELDER=['r-kunde','r-kontakt','r-strasse','r-plzort','r-objekt','r-email','r-bemerk','r-betrag','r-leistung'];
+var R_FELDER=['r-kunde','r-kontakt','r-strasse','r-plzort','r-objekt','r-email','r-bemerk','r-betrag','r-leistung','r-t-start','r-t-stopps','r-t-ware'];
 var rEditId=null;
+// Rechnung fuer Reinigung oder Transport. Transport-Angaben liegen in pos[0].transport
+// (kein neues Feld in der Tabelle noetig).
+var R_ART='reinigung';
+function rTransport(r){ return (r&&r.pos&&r.pos[0]&&r.pos[0].transport)||null; }
+function rArt(a){
+  R_ART=a; var tr=(a==='transport');
+  el('r-art-rein').className='btn '+(tr?'bto':'btp');
+  el('r-art-trans').className='btn '+(tr?'btp':'bto');
+  el('r-transport').style.display=tr?'block':'none';
+  el('r-objekt-lbl').textContent=tr?'Auftrag / Route':'Objekt / Standort';
+  el('r-objekt').placeholder=tr?'z.B. LKW-Transport Muttenz – Bussigny':'Grundreinigung Bahnhofplatz 1';
+  el('r-leistung-lbl').textContent=tr?'Beschreibung auf der Rechnung (leer lassen = wird aus Start und Stopps erstellt)':'Beschreibung der Arbeiten';
+  el('r-leistung').placeholder=tr?'z.B. LKW-Transport 7,5 t, 8 Lieferstopps':'z.B. Grundreinigung, Lamellen und Fenster, Malerarbeiten Fumoire';
+}
+function rStoppsListe(){ return el('r-t-stopps').value.split(/\r?\n/).map(function(x){return x.trim();}).filter(Boolean); }
 function rFormModus(id){
   rEditId=id||null;
   el('r-titel').textContent=rEditId?('Rechnung '+rEditId+' bearbeiten'):'Neue Rechnung';
@@ -1134,6 +1170,7 @@ function rFormModus(id){
 function rNeu(){
   R_FELDER.forEach(function(id){el(id).value='';});
   el('r-kunde-sel').value=''; el('r-datum').value=td(); el('r-pvw').style.display='none';
+  el('r-t-abr').value='stunde'; rArt('reinigung');
   rFormModus(null); rBetragUpdate();
   goTo('rechnung');
 }
@@ -1147,6 +1184,10 @@ function rBearbeiten(id){
   el('r-bemerk').value=r.bemerk||''; el('r-leistung').value=posText(r);
   el('r-betrag').value=String(r.sub||'');
   el('r-datum').value=isoAusDatum(r.datum)||td(); el('r-pvw').style.display='none';
+  var tr=rTransport(r);
+  el('r-t-start').value=tr?tr.abholort||'':''; el('r-t-stopps').value=tr?(tr.stopps||[]).join('\n'):'';
+  el('r-t-ware').value=tr?tr.ware||'':''; el('r-t-abr').value=tr?tr.abrechnung||'stunde':'stunde';
+  rArt(tr?'transport':'reinigung');
   rFormModus(id); rBetragUpdate();
   goTo('rechnung');
 }
@@ -1159,11 +1200,20 @@ function rErstellen(){
   if(!alt && !nrSicher()) return;
   var t=rBetragUpdate();
   var dv=el('r-datum').value||td();
-  var leistung=el('r-leistung').value||'Reinigungsarbeiten';
+  var transport=null;
+  if(R_ART==='transport'){
+    transport={abholort:el('r-t-start').value.trim(), stopps:rStoppsListe(), ware:el('r-t-ware').value.trim(), abrechnung:el('r-t-abr').value};
+    if(!transport.abholort||!transport.stopps.length||!transport.ware){alert('Bitte Start, mindestens einen Lieferstopp und die Ware ausfüllen.');return;}
+  }
+  var leistung=el('r-leistung').value.trim();
+  if(!leistung) leistung=transport
+    ? 'Transport: '+transport.ware+'\nStart: '+transport.abholort+'\n'+transport.stopps.map(function(x,i){return 'Stopp '+(i+1)+': '+x;}).join('\n')
+    : 'Reinigungsarbeiten';
   var daten={kunde:k,kontakt:el('r-kontakt').value,strasse:el('r-strasse').value,plzort:el('r-plzort').value,
     objekt:el('r-objekt').value,email:el('r-email').value,datum:fd(dv),ausf:fd(dv),
     sub:t.sub,tot:t.tot,bemerk:el('r-bemerk').value,
     pos:[{desc:leistung,me:'',ansatz:t.sub,betrag:t.sub}]};
+  if(transport) daten.pos[0].transport=transport;
   var rec;
   if(alt){ rec=Object.assign(alt,daten); }
   else { rec=Object.assign({id:rNr(),status:'offen'},daten); RR.unshift(rec); }
@@ -1171,6 +1221,7 @@ function rErstellen(){
   pdfDoc(rec,false,null);
   R_FELDER.forEach(function(id){el(id).value='';});
   el('r-datum').value=td(); el('r-pvw').style.display='none';
+  rArt('reinigung');
   rFormModus(null); rBetragUpdate();
   goTo('dashboard');
 }
@@ -1498,12 +1549,13 @@ var _baDoc=null,_baArt='reinigung';
 function baOeffnen(doc){
   _baDoc=doc;
   el('ba-info').textContent=doc.id+' · '+(doc.kunde||'');
-  el('ba-ab').value='';
-  el('ba-lief').value=doc.objekt||'';
+  var tr=rTransport(doc);
   el('ba-form').style.display='block'; el('ba-ergebnis').style.display='none';
-  el('ba-ware').value='';
-  el('ba-abr').value='stunde';
-  baArt('reinigung');
+  el('ba-ab').value=tr?tr.abholort||'':'';
+  el('ba-lief').value=tr?(tr.stopps||[]).join('\n'):(doc.objekt||'');
+  el('ba-ware').value=tr?tr.ware||'':'';
+  el('ba-abr').value=tr?tr.abrechnung||'stunde':'stunde';
+  baArt(tr?'transport':'reinigung');
   el('ba-modal').style.display='flex';
 }
 function baArt(a){
