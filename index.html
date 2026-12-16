@@ -693,7 +693,7 @@ body{font-family:'DM Sans',sans-serif;background:#f4f7f4;color:var(--td);min-hei
       <div class="fgrp" style="margin:.75rem 0;"><label>Ware / Was wird transportiert? *</label><textarea id="ba-ware" style="min-height:70px;" placeholder="z.B. 12 Kartons Getränke, 2 Paletten"></textarea></div>
       <div class="fgrp" style="margin-bottom:.75rem;"><label>Abrechnung</label>
         <select id="ba-abr">
-          <option value="stunde">Pro Stunde (Fahrer gibt Start- und Endzeit ein)</option>
+          <option value="stunde">Pro Stunde</option>
           <option value="km">Pro Kilometer (Fahrer gibt Kilometer ein)</option>
           <option value="pauschal">Pauschal (fester Preis)</option>
         </select>
@@ -1737,6 +1737,7 @@ function pdfTransport(d){
   y+=block(tr.ware,ml,y+7,W-ml*2,10,true)+10;
   // Zeiten und Kilometer
   var zeit=[];
+  if(tr.zeit) zeit.push(['ZEIT',tr.zeit+' Uhr']);
   if(tr.start) zeit.push(['ABFAHRT',tr.start+' Uhr']);
   if(tr.ende) zeit.push(['ANKUNFT / ENDE',tr.ende+' Uhr']);
   var dauer=tDauer(tr.start,tr.ende); if(dauer) zeit.push(['DAUER',dauer]);
