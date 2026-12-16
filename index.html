@@ -472,7 +472,7 @@ body{font-family:'DM Sans',sans-serif;background:#f4f7f4;color:var(--td);min-hei
 
 <!-- ARBEITSBESTÄTIGUNG -->
 <div id="bestaetigung" class="pg">
-  <div class="ph"><div class="pt">Arbeitsbestätigung</div></div>
+  <div class="ph"><div class="pt">Bestätigungen</div></div>
   <div id="b-list"></div>
   <!-- Alte "Rechnung auswählen"-Karte entfernt: Unterschriften laufen jetzt über den Link. -->
 </div>
@@ -648,6 +648,42 @@ body{font-family:'DM Sans',sans-serif;background:#f4f7f4;color:var(--td);min-hei
     <div class="fgrp" style="margin-bottom:.75rem;"><label>Vorher</label><div id="ki-alt" style="white-space:pre-wrap;font-size:14px;color:var(--tm);background:#f7f7f8;border-radius:8px;padding:9px 13px;"></div></div>
     <div class="fgrp"><label>Nachher (du kannst noch anpassen)</label><textarea id="ki-neu" style="min-height:120px;"></textarea></div>
     <div class="br"><button class="btn bto" onclick="kiSchliessen()">Verwerfen</button><button class="btn btp" style="background:#5B21B6;" onclick="kiUebernehmen()">✓ Übernehmen</button></div>
+  </div>
+</div>
+<!-- Bestätigung senden: Auswahl Reinigung oder Transport -->
+<div id="ba-modal" onclick="if(event.target===this)baSchliessen()" style="position:fixed;inset:0;z-index:1100;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:16px;">
+  <div style="background:#fff;border-radius:12px;max-width:560px;width:100%;padding:1.25rem 1.5rem;max-height:90vh;overflow-y:auto;">
+    <div style="font-weight:500;font-size:17px;margin-bottom:.25rem;color:var(--gm);">Bestätigung senden</div>
+    <div id="ba-info" style="font-size:13px;color:var(--tm);margin-bottom:1rem;"></div>
+    <div id="ba-form">
+    <div class="fgrp" style="margin-bottom:1rem;"><label>Was wird bestätigt?</label>
+      <div style="display:flex;gap:8px;">
+        <button type="button" id="ba-rein" class="btn btp" style="flex:1;justify-content:center;" onclick="baArt('reinigung')">🧽 Reinigung</button>
+        <button type="button" id="ba-trans" class="btn bto" style="flex:1;justify-content:center;" onclick="baArt('transport')">🚚 Transport</button>
+      </div>
+    </div>
+    <div id="ba-tfelder" style="display:none;">
+      <div class="fg">
+        <div class="fgrp"><label>Abholort / Start *</label><input id="ba-ab" type="text" placeholder="z.B. Hofackerstrasse 40a, Muttenz"></div>
+      </div>
+      <div class="fgrp" style="margin-top:.75rem;"><label>Lieferstopps * (eine Adresse pro Zeile, jeder Stopp bekommt eine eigene Bestätigung)</label>
+        <textarea id="ba-lief" style="min-height:110px;" placeholder="Bahnhofstrasse 65, 4663 Aarburg&#10;Rothenburgstrasse 12, 6020 Emmenbrücke&#10;..."></textarea>
+      </div>
+      <div class="fgrp" style="margin:.75rem 0;"><label>Ware / Was wird transportiert? *</label><textarea id="ba-ware" style="min-height:70px;" placeholder="z.B. 12 Kartons Getränke, 2 Paletten"></textarea></div>
+      <div class="fgrp" style="margin-bottom:.75rem;"><label>Abrechnung</label>
+        <select id="ba-abr">
+          <option value="stunde">Pro Stunde (Fahrer gibt Start- und Endzeit ein)</option>
+          <option value="km">Pro Kilometer (Fahrer gibt Kilometer ein)</option>
+          <option value="pauschal">Pauschal (fester Preis)</option>
+        </select>
+      </div>
+    </div>
+    <div class="br"><button class="btn bto" onclick="baSchliessen()">Abbrechen</button><button class="btn btp" id="ba-ok" onclick="baSenden()">🔗 Link erstellen</button></div>
+    </div>
+    <div id="ba-ergebnis" style="display:none;">
+      <div class="fgrp"><label>Diese Nachricht per WhatsApp an den Fahrer schicken</label><textarea id="ba-text" style="min-height:220px;font-size:13px;" readonly></textarea></div>
+      <div class="br"><button class="btn bto" onclick="baSchliessen()">Schliessen</button><button class="btn btp" onclick="baKopieren()">📋 Kopieren</button></div>
+    </div>
   </div>
 </div>
 
@@ -1454,27 +1490,71 @@ function rDetail(id){
 
 async function rSendBestaetigung(id){
   var r=RR.find(function(x){return x.id===id;});
-  if(!r) return;
-  var token=genToken();
-  var _lr=(r.pos&&r.pos[0]&&r.pos[0].desc)||r.leistung||'';
-  var ok=await supaInsert({
-    rechnung_id: r.id,
-    kunde: r.kunde,
-    objekt: r.objekt + (_lr ? ' · '+_lr : ''),
-    token: token,
-    datum: ''
-  });
-  if(ok){
-    var link='https://arioniza.github.io/volentas/mitarbeiter.html?t='+token;
-    // Copy to clipboard
-    navigator.clipboard.writeText(link).then(function(){
-      alert('✓ Link wurde kopiert!\n\nJetzt per WhatsApp an den Mitarbeiter schicken:\n\n'+link);
-    }).catch(function(){
-      alert('Link für Mitarbeiter:\n\n'+link+'\n\nBitte manuell kopieren!');
-    });
-  } else {
-    alert('Fehler beim Erstellen des Links. Bitte nochmals versuchen.');
+  if(r) baOeffnen(r);
+}
+
+// Bestätigung senden: erst wählen, ob Reinigung oder Transport, dann Link erstellen
+var _baDoc=null,_baArt='reinigung';
+function baOeffnen(doc){
+  _baDoc=doc;
+  el('ba-info').textContent=doc.id+' · '+(doc.kunde||'');
+  el('ba-ab').value='';
+  el('ba-lief').value=doc.objekt||'';
+  el('ba-form').style.display='block'; el('ba-ergebnis').style.display='none';
+  el('ba-ware').value='';
+  el('ba-abr').value='stunde';
+  baArt('reinigung');
+  el('ba-modal').style.display='flex';
+}
+function baArt(a){
+  _baArt=a;
+  el('ba-tfelder').style.display=(a==='transport')?'block':'none';
+  el('ba-rein').className='btn '+(a==='reinigung'?'btp':'bto');
+  el('ba-trans').className='btn '+(a==='transport'?'btp':'bto');
+}
+function baSchliessen(){ el('ba-modal').style.display='none'; _baDoc=null; el('ba-form').style.display='block'; el('ba-ergebnis').style.display='none'; }
+async function baSenden(){
+  var o=_baDoc; if(!o) return;
+  var b=el('ba-ok');
+  if(_baArt!=='transport'){
+    var lr=(o.pos&&o.pos[0]&&o.pos[0].desc)||o.leistung||'';
+    var data={rechnung_id:o.id, kunde:o.kunde, token:genToken(), datum:'', objekt:(o.objekt||'')+(lr?' · '+lr:'')};
+    b.disabled=true; var ok=await supaInsert(data); b.disabled=false;
+    if(!ok){ alert('Fehler beim Erstellen des Links. Bitte nochmals versuchen.'); return; }
+    var link='https://arioniza.github.io/volentas/mitarbeiter.html?t='+data.token;
+    baErgebnis('Bestätigung '+o.id+' · '+(o.kunde||'')+'\n\n'+link);
+    return;
   }
+  var ab=el('ba-ab').value.trim(), ware=el('ba-ware').value.trim(), abr=el('ba-abr').value;
+  var stopps=el('ba-lief').value.split(/\r?\n/).map(function(x){return x.trim();}).filter(Boolean);
+  if(!ab||!stopps.length||!ware){ alert('Bitte Abholort, mindestens einen Lieferstopp und die Ware ausfüllen.'); return; }
+  b.disabled=true; b.textContent='Wird erstellt...';
+  var zeilen=['Transport '+o.id+' · '+(o.kunde||''), 'Start: '+ab, ''];
+  if(stopps.length>1) zeilen.push('Bei jedem Stopp den passenden Link öffnen und vom Empfänger unterschreiben lassen.','');
+  var fehler=0;
+  for(var i=0;i<stopps.length;i++){
+    var t={abholort:ab, lieferort:stopps[i], ware:ware, abrechnung:abr, stopp:i+1, stopps:stopps.length};
+    var d={rechnung_id:o.id, kunde:o.kunde, token:genToken(), datum:'', art:'transport', transport:t,
+           objekt:(stopps.length>1?'Stopp '+(i+1)+'/'+stopps.length+': ':'')+ab+' → '+stopps[i]};
+    var ok=await supaInsert(d);
+    if(!ok){ fehler++; continue; }
+    zeilen.push((stopps.length>1?'Stopp '+(i+1)+': ':'')+stopps[i]);
+    zeilen.push('https://arioniza.github.io/volentas/mitarbeiter.html?t='+d.token,'');
+  }
+  b.disabled=false; b.textContent='🔗 Link erstellen';
+  if(fehler===stopps.length){ alert('Fehler beim Erstellen der Links.\n\nWurde das Transport-SQL (supabase-transport.sql) in Supabase schon ausgeführt?'); return; }
+  if(fehler) alert('Achtung: '+fehler+' von '+stopps.length+' Links konnten nicht erstellt werden. Bitte für die fehlenden Stopps nochmals senden.');
+  baErgebnis(zeilen.join('\n').trim());
+}
+function baErgebnis(text){
+  el('ba-form').style.display='none';
+  el('ba-ergebnis').style.display='block';
+  el('ba-text').value=text;
+  baKopieren(true);
+}
+function baKopieren(still){
+  var tx=el('ba-text').value;
+  navigator.clipboard.writeText(tx).then(function(){ if(!still) alert('✓ Kopiert. Jetzt in WhatsApp einfügen.'); }).catch(function(){ el('ba-text').select(); });
 }
 
 function rLoeschen(id){
@@ -1493,6 +1573,7 @@ function bPdf(id){
   }).then(function(r){return r.json();}).then(function(rows){
     if(!rows||!rows[0]) return;
     var d=rows[0];
+    if(d.art==='transport'){ pdfTransport(d); return; }
     var pdf=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
     var W=210,H=297,ml=20;
     var G=[27,107,58],LG=[232,245,233],BG=[165,214,167],DK=[20,20,20],LT=[150,155,160],WH=[255,255,255];
@@ -1562,6 +1643,76 @@ function bPdf(id){
   }).catch(function(e){ alert('Download-Fehler: '+(e&&e.message?e.message:e)); });
 }
 
+// Transportbestätigung als PDF (gleicher Stil wie die Arbeitsbestätigung)
+function tDauer(a,b){
+  var m=/^(\d{1,2}):(\d{2})$/, x=m.exec(a||''), y=m.exec(b||'');
+  if(!x||!y) return '';
+  var min=(+y[1]*60+ +y[2])-(+x[1]*60+ +x[2]);
+  if(min<0) min+=24*60;
+  return Math.floor(min/60)+' Std. '+String(min%60).padStart(2,'0')+' Min.';
+}
+function pdfTransport(d){
+  var jsPDF=window.jspdf.jsPDF;
+  var tr=d.transport||{};
+  var pdf=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'});
+  var W=210,H=297,ml=20,col2=ml+95;
+  var G=[27,107,58],DK=[20,20,20],LT=[150,155,160];
+  function fill(x,y,w,h,c){pdf.setFillColor(c[0],c[1],c[2]);pdf.rect(x,y,w,h,'F');}
+  function t(s,x,y,sz,c,al,b){pdf.setFontSize(sz);pdf.setTextColor(c[0],c[1],c[2]);pdf.setFont('helvetica',b?'bold':'normal');pdf.text(String(s||''),x,y,{align:al||'left'});}
+  function ln(x1,y1,x2,y2,c,lw){pdf.setDrawColor(c[0],c[1],c[2]);pdf.setLineWidth(lw||0.3);pdf.line(x1,y1,x2,y2);}
+  // Mehrzeiliger Text in einer Spalte, gibt die Höhe zurück
+  function block(s,x,y,w,sz,b){
+    pdf.setFontSize(sz); pdf.setTextColor(DK[0],DK[1],DK[2]); pdf.setFont('helvetica',b?'bold':'normal');
+    var l=pdf.splitTextToSize(String(s||'—').replace(/\s+/g,' ').trim(), w);
+    pdf.text(l,x,y,{lineHeightFactor:1.4});
+    return l.length*sz*0.35*1.4;
+  }
+  try{ pdf.addImage(LOGO,'PNG',ml,9,66,23); }catch(e){}
+  t('TRANSPORTBESTÄTIGUNG',W-ml,20,14,G,'right',true);
+  var y=54;
+  t('RECHNUNGS-NR.',ml,y,8,LT); t('DATUM',col2,y,8,LT);
+  t(d.rechnung_id||'',ml,y+7,12,G,'left',true); t(d.datum||'',col2,y+7,10,DK);
+  y+=20;
+  t('AUFTRAGGEBER',ml,y,8,LT);
+  t(d.kunde||'',ml,y+7,11,DK,'left',true);
+  if(tr.stopps>1){ t('LIEFERSTOPP',col2,y,8,LT); t(tr.stopp+' von '+tr.stopps,col2,y+7,11,G,'left',true); }
+  y+=18;
+  t('ABHOLORT / START',ml,y,8,LT); t('LIEFERORT',col2,y,8,LT);
+  var h1=block(tr.abholort,ml,y+7,W-ml-col2-5,10.5,true);
+  var h2=block(tr.lieferort,col2,y+7,W-ml-col2,10.5,true);
+  y+=Math.max(h1,h2)+10;
+  t('WARE',ml,y,8,LT);
+  y+=block(tr.ware,ml,y+7,W-ml*2,10,true)+10;
+  // Zeiten und Kilometer
+  var zeit=[];
+  if(tr.start) zeit.push(['ABFAHRT',tr.start+' Uhr']);
+  if(tr.ende) zeit.push(['ANKUNFT / ENDE',tr.ende+' Uhr']);
+  var dauer=tDauer(tr.start,tr.ende); if(dauer) zeit.push(['DAUER',dauer]);
+  if(tr.km) zeit.push(['KILOMETER',tr.km+' km']);
+  if(zeit.length){
+    var cw=(W-ml*2)/zeit.length;
+    zeit.forEach(function(z,i){ t(z[0],ml+i*cw,y,8,LT); t(z[1],ml+i*cw,y+7,10.5,DK,'left',true); });
+    y+=18;
+  }
+  if(tr.menge){ t('MENGE / ANZAHL',ml,y,8,LT); y+=block(tr.menge,ml,y+7,W-ml*2,10,false)+10; }
+  if(tr.bemerkung){ t('BEMERKUNG',ml,y,8,LT); y+=block(tr.bemerkung,ml,y+7,W-ml*2,10,false)+10; }
+  if(y>215){ pdf.addPage(); y=20; }
+  ln(ml,y,W-ml,y,[220,238,220],0.5); y+=8;
+  t('UNTERSCHRIFTEN',ml,y,8,LT,'left',true); y+=8;
+  t('Empfänger',ml,y,8,LT);
+  t(d.kunde_name||'',ml,y+6,10,DK,'left',true);
+  if(d.unterschrift){ try{ pdf.addImage(d.unterschrift,'PNG',ml,y+10,70,25); }catch(e){} }
+  t('Fahrer',ml+90,y,8,LT);
+  t(d.mitarbeiter_name||'',ml+90,y+6,10,DK,'left',true);
+  if(d.mitarbeiter_unterschrift){ try{ pdf.addImage(d.mitarbeiter_unterschrift,'PNG',ml+90,y+10,70,25); }catch(e){} }
+  y+=38;
+  ln(ml,y,W-ml,y,[220,238,220],0.5); y+=6;
+  t('Mit der Unterschrift bestätigt der Empfänger den Erhalt der oben genannten Ware.',ml,y,8,LT);
+  fill(0,H-12,W,12,G);
+  t('Volentas GmbH | Leimbachstrasse 215 | 8041 Zürich | Tel. 044 543 58 86',W/2,H-5,7,[200,230,210],'center');
+  pdf.save('Transportbestaetigung_'+(d.rechnung_id||d.id)+(tr.stopps>1?'_Stopp'+tr.stopp:'')+'.pdf');
+}
+
 async function bLoeschen(id){
   if(!confirm('Eintrag wirklich löschen?')) return;
   try{
@@ -1574,28 +1725,8 @@ async function bLoeschen(id){
 }
 
 async function oSendBestaetigung(){
-  var id=curOId;
-  var o=OO.find(function(x){return x.id===id;});
-  if(!o) return;
-  var token=genToken();
-  var _lo=(o.pos&&o.pos[0]&&o.pos[0].desc)||o.leistung||'';
-  var ok=await supaInsert({
-    rechnung_id: o.id,
-    kunde: o.kunde,
-    objekt: o.objekt + (_lo ? ' · '+_lo : ''),
-    token: token,
-    datum: ''
-  });
-  if(ok){
-    var link='https://arioniza.github.io/volentas/mitarbeiter.html?t='+token;
-    navigator.clipboard.writeText(link).then(function(){
-      alert('✓ Link wurde kopiert!\n\nJetzt per WhatsApp an den Mitarbeiter schicken:\n\n'+link);
-    }).catch(function(){
-      alert('Link für Mitarbeiter:\n\n'+link+'\n\nBitte manuell kopieren!');
-    });
-  } else {
-    alert('Fehler beim Erstellen des Links. Bitte nochmals versuchen.');
-  }
+  var o=OO.find(function(x){return x.id===curOId;});
+  if(o) baOeffnen(o);
 }
 
 function oLoeschenDash(id){
@@ -1630,7 +1761,7 @@ async function bInit(){
       html+='<tr>'
         +'<td class="inr">'+escH(r.rechnung_id||'')+'</td>'
         +'<td>'+escH(r.kunde||'')+'</td>'
-        +'<td style="color:var(--tm);font-size:13px">'+escH(r.objekt||'')+'</td>'
+        +'<td style="color:var(--tm);font-size:13px">'+(r.art==='transport'?'🚚 <b>Transport</b> · ':'')+escH(r.objekt||'')+'</td>'
         +'<td style="color:var(--tl)">'+escH(r.datum||'—')+'</td>'
         +'<td style="font-size:18px">'+bew+'</td>'
         +'<td>'+sig+'</td>'

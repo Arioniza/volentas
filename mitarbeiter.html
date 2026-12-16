@@ -33,7 +33,7 @@ input:focus{outline:none;border-color:#1B6B3A;}
 <body>
 <div class="header">
   <h1>Volentas GmbH</h1>
-  <p>Arbeitsbestätigung</p>
+  <p id="kopf-titel">Arbeitsbestätigung</p>
 </div>
 <div class="main" id="app">
   <div style="text-align:center;padding:2rem;color:#666;">Wird geladen...</div>
@@ -88,11 +88,87 @@ async function load(t){
   ge('app').innerHTML='<div style="text-align:center;padding:2rem;color:#666;">Wird geladen...</div>';
   var d=await sbGet(t);
   if(!d){ge('app').innerHTML='<div class="card" style="text-align:center;padding:2rem;color:#e53e3e;">Ungültiger Link. Bitte beim Chef nachfragen.</div>';return;}
-  if(d.unterschrift){showOk();return;}
+  if(d.unterschrift){if(d.art) ART=d.art;showOk();return;}
   showForm(d);
 }
 
+function showTransport(d){
+  ART='transport'; TR=d.transport||{};
+  ge('kopf-titel').textContent='Transportbestätigung'; document.title='Transportbestätigung — Volentas GmbH';
+  var abr=TR.abrechnung||'stunde';
+  ge('app').innerHTML=
+    '<div class="card">'
+    +'<div class="info">'+(TR.stopps>1?'<b>Stopp '+TR.stopp+' von '+TR.stopps+'</b> · ':'')+'Transport: bitte Angaben ausfüllen und vom Empfänger unterschreiben lassen.</div>'
+    +'<div class="grid">'
+    +'<div><div class="lbl">Auftraggeber</div><div class="val">'+esc(d.kunde)+'</div></div>'
+    +'<div><div class="lbl">Rechnungs-Nr.</div><div class="val">'+esc(d.rechnung_id)+'</div></div>'
+    +'</div>'
+    +'<div class="grid">'
+    +'<div><div class="lbl">Abholort / Start</div><div class="val">'+esc(TR.abholort)+'</div></div>'
+    +'<div><div class="lbl">Lieferort</div><div class="val">'+esc(TR.lieferort)+'</div></div>'
+    +'</div>'
+    +'<div><div class="lbl">Ware</div><div class="val" style="font-weight:400;line-height:1.5;">'+esc(TR.ware)+'</div></div>'
+    +'</div>'
+
+    +'<div class="card">'
+    +'<div style="font-size:13px;font-weight:500;color:#1B6B3A;margin-bottom:12px;">Angaben zum Transport</div>'
+    +'<label class="field-label">Datum</label>'
+    +'<input type="date" id="sig-datum" />'
+    +'<div class="grid">'
+    +'<div><label class="field-label">Abfahrt'+(abr==='stunde'?' *':'')+'</label><input type="time" id="t-start" /></div>'
+    +'<div><label class="field-label">Ankunft / Ende'+(abr==='stunde'?' *':'')+'</label><input type="time" id="t-ende" /></div>'
+    +'</div>'
+    +'<label class="field-label">Gefahrene Kilometer'+(abr==='km'?' *':'')+'</label>'
+    +'<input type="number" id="t-km" inputmode="decimal" min="0" step="0.1" placeholder="z.B. 42" />'
+    +'<label class="field-label">Menge / Anzahl</label>'
+    +'<input type="text" id="t-menge" placeholder="z.B. 12 Kartons, 2 Paletten" />'
+    +'<label class="field-label">Bemerkung (z.B. Schäden, Verspätung)</label>'
+    +'<textarea id="t-bem" style="width:100%;min-height:70px;border:1px solid #c8e6c9;border-radius:8px;padding:10px 13px;font-size:15px;font-family:inherit;margin-bottom:12px;"></textarea>'
+    +'</div>'
+
+    +'<div class="card">'
+    +'<label class="field-label">Name des Empfängers</label>'
+    +'<input type="text" id="kunde-name" placeholder="z.B. Thomas Schaffer" />'
+    +'<label class="field-label">Name des Fahrers</label>'
+    +'<input type="text" id="mitarbeiter-name" placeholder="z.B. Ahmed Mustafa" />'
+    +'<div class="lbl" style="margin-bottom:6px;margin-top:8px;">Unterschrift Empfänger</div>'
+    +'<div id="kunde-name-display" style="font-size:15px;font-weight:500;color:#1a1a1a;margin-bottom:6px;"></div>'
+    +'<div class="sig-wrap" id="kw"><canvas id="kc"></canvas><div id="kh" class="sig-hint">&#9998; Empfänger unterschreibt hier</div></div>'
+    +'<button class="btn btn-r" onclick="clrK()">Löschen</button>'
+    +'<div class="lbl" style="margin-bottom:6px;margin-top:16px;">Unterschrift Fahrer</div>'
+    +'<div id="mitarbeiter-name-display" style="font-size:15px;font-weight:500;color:#1a1a1a;margin-bottom:6px;"></div>'
+    +'<div class="sig-wrap" id="mw"><canvas id="mc"></canvas><div id="mh" class="sig-hint">&#9998; Fahrer unterschreibt hier</div></div>'
+    +'<button class="btn btn-r" onclick="clrM()">Löschen</button>'
+    +'<button class="btn btn-g" id="cb" onclick="sub()">Lieferung bestätigen &#10003;</button>'
+    +'<p style="font-size:11px;color:#aaa;text-align:center;margin-top:10px;line-height:1.5;">&#128274; Unterschriften werden digital gespeichert. Volentas GmbH, Zürich.</p>'
+    +'</div>';
+  initSig('kc','kw','kh',true);
+  initSig('mc','mw','mh',false);
+  var td=new Date();
+  ge('sig-datum').value=td.getFullYear()+'-'+String(td.getMonth()+1).padStart(2,'0')+'-'+String(td.getDate()).padStart(2,'0');
+}
+
+function datumText(){
+  var inp=ge('sig-datum');
+  if(inp&&inp.value){var p=inp.value.split('-');return p[2]+'.'+p[1]+'.'+p[0];}
+  var n=new Date();return String(n.getDate()).padStart(2,'0')+'.'+String(n.getMonth()+1).padStart(2,'0')+'.'+n.getFullYear();
+}
+
+async function sbSaveTransport(t,sigK,sigM,nameK,nameM,tr){
+  try{
+    var r=await fetch(SU+'/rest/v1/rpc/sign_transport',{
+      method:'POST',
+      headers:{'Content-Type':'application/json','apikey':SK,'Authorization':'Bearer '+SK},
+      body:JSON.stringify({p_token:t,p_unterschrift:sigK,p_mitarbeiter_unterschrift:sigM,p_kunde_name:nameK,p_mitarbeiter_name:nameM,p_datum:datumText(),p_transport:tr})
+    });
+    if(!r.ok) return false;
+    var ok=await r.json(); return ok===true;
+  }catch(e){return false;}
+}
+
+var ART='reinigung',TR={};
 function showForm(d){
+  if(d.art==='transport'){showTransport(d);return;}
   ge('app').innerHTML=
     '<div class="card">'
     +'<div class="info">Bitte Namen eingeben und die Arbeiten mit Unterschrift bestätigen.</div>'
@@ -149,7 +225,7 @@ function showOk(){
     +'<div style="width:64px;height:64px;background:#1B6B3A;border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto 1rem;">'
     +'<svg width="32" height="32" fill="none" stroke="white" stroke-width="3" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div>'
     +'<h2 style="font-size:22px;color:#14532D;margin-bottom:8px;">Vielen Dank!</h2>'
-    +'<p style="font-size:14px;color:#666;">Die Arbeiten wurden erfolgreich bestätigt.</p>'
+    +'<p style="font-size:14px;color:#666;">'+(ART==='transport'?'Die Lieferung wurde erfolgreich bestätigt.':'Die Arbeiten wurden erfolgreich bestätigt.')+'</p>'
     +'</div>';
 }
 
@@ -182,15 +258,21 @@ function clrM(){if(mCx){mCx.clearRect(0,0,mCv.width,mCv.height);mHas=false;ge('m
 async function sub(){
   var nameK=(ge('kunde-name')&&ge('kunde-name').value.trim())||'';
   var nameM=(ge('mitarbeiter-name')&&ge('mitarbeiter-name').value.trim())||'';
-  if(!nameK){alert('Bitte Name des Kunden eingeben.');return;}
+  if(!nameK){alert(ART==='transport'?'Bitte Name des Empfängers eingeben.':'Bitte Name des Kunden eingeben.');return;}
   if(!nameM){alert('Bitte Name des Mitarbeiters eingeben.');return;}
-  if(!kHas){alert('Bitte Kunde unterschreiben lassen.');return;}
-  if(!mHas){alert('Bitte Mitarbeiter unterschreiben lassen.');return;}
-  var b=ge('cb');b.textContent='Wird gespeichert...';b.disabled=true;
+  if(!kHas){alert(ART==='transport'?'Bitte Empfänger unterschreiben lassen.':'Bitte Kunde unterschreiben lassen.');return;}
+  if(!mHas){alert(ART==='transport'?'Bitte als Fahrer unterschreiben.':'Bitte Mitarbeiter unterschreiben lassen.');return;}
+  var tr=null;
+  if(ART==='transport'){
+    tr={start:ge('t-start').value,ende:ge('t-ende').value,km:ge('t-km').value.trim(),menge:ge('t-menge').value.trim(),bemerkung:ge('t-bem').value.trim()};
+    if(TR.abrechnung==='stunde'&&(!tr.start||!tr.ende)){alert('Bitte Abfahrt und Ankunft / Ende eingeben.');return;}
+    if(TR.abrechnung==='km'&&!tr.km){alert('Bitte die gefahrenen Kilometer eingeben.');return;}
+  }
+  var b=ge('cb');var btxt=b.textContent;b.textContent='Wird gespeichert...';b.disabled=true;
   var sigK=kCv.toDataURL('image/png');
   var sigM=mCv.toDataURL('image/png');
-  var ok=await sbSave(tok,sigK,sigM,nameK,nameM,bew);
-  if(ok){showOk();}else{b.textContent='Arbeiten bestätigen';b.disabled=false;alert('Fehler. Bitte nochmals versuchen.');}
+  var ok=(ART==='transport')?await sbSaveTransport(tok,sigK,sigM,nameK,nameM,tr):await sbSave(tok,sigK,sigM,nameK,nameM,bew);
+  if(ok){showOk();}else{b.textContent=btxt;b.disabled=false;alert('Fehler. Bitte nochmals versuchen.');}
 }
 
 // Live update name display
