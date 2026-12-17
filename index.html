@@ -698,6 +698,10 @@ body{font-family:'DM Sans',sans-serif;background:#f4f7f4;color:var(--td);min-hei
           <option value="pauschal">Pauschal (fester Preis)</option>
         </select>
       </div>
+      <div class="fgrp"><label>Welche Links erstellen?</label>
+        <label style="display:flex;gap:8px;align-items:center;font-size:14px;margin:4px 0;"><input type="checkbox" id="ba-mit-abholung" checked style="width:auto;"> 📦 Abholbestätigung am Start</label>
+        <label style="display:flex;gap:8px;align-items:center;font-size:14px;margin:4px 0;"><input type="checkbox" id="ba-mit-stopps" checked style="width:auto;"> 🚚 Lieferstopps (ein Link pro Stopp)</label>
+      </div>
     </div>
     <div class="br"><button class="btn bto" onclick="baSchliessen()">Abbrechen</button><button class="btn btp" id="ba-ok" onclick="baSenden()">🔗 Link erstellen</button></div>
     </div>
@@ -1555,6 +1559,7 @@ function baOeffnen(doc){
   el('ba-lief').value=tr?(tr.stopps||[]).join('\n'):(doc.objekt||'');
   el('ba-ware').value=tr?tr.ware||'':'';
   el('ba-abr').value=tr?tr.abrechnung||'stunde':'stunde';
+  el('ba-mit-abholung').checked=true; el('ba-mit-stopps').checked=true;
   baArt(tr?'transport':'reinigung');
   el('ba-modal').style.display='flex';
 }
@@ -1579,11 +1584,21 @@ async function baSenden(){
   }
   var ab=el('ba-ab').value.trim(), ware=el('ba-ware').value.trim(), abr=el('ba-abr').value;
   var stopps=el('ba-lief').value.split(/\r?\n/).map(function(x){return x.trim();}).filter(Boolean);
-  if(!ab||!stopps.length||!ware){ alert('Bitte Abholort, mindestens einen Lieferstopp und die Ware ausfüllen.'); return; }
+  var mitAb=el('ba-mit-abholung').checked, mitSt=el('ba-mit-stopps').checked;
+  if(!mitAb&&!mitSt){ alert('Bitte mindestens eine Art von Link auswählen.'); return; }
+  if(!ab||!ware||(mitSt&&!stopps.length)){ alert('Bitte Abholort, Ware'+(mitSt?' und mindestens einen Lieferstopp':'')+' ausfüllen.'); return; }
+  if(!mitSt) stopps=[];
   b.disabled=true; b.textContent='Wird erstellt...';
   var zeilen=['Transport '+o.id+' · '+(o.kunde||''), 'Start: '+ab, ''];
-  if(stopps.length>1) zeilen.push('Bei jedem Stopp den passenden Link öffnen und vom Empfänger unterschreiben lassen.','');
-  var fehler=0;
+  if(stopps.length>1||mitAb) zeilen.push('Den passenden Link öffnen und vor Ort unterschreiben lassen.','');
+  var fehler=0, total=stopps.length+(mitAb?1:0);
+  if(mitAb){
+    var ta={typ:'abholung', abholort:ab, lieferort:'', ware:ware, abrechnung:abr};
+    var da={rechnung_id:o.id, kunde:o.kunde, token:genToken(), datum:'', art:'transport', transport:ta, objekt:'Abholung: '+ab};
+    if(await supaInsert(da)){
+      zeilen.push('Abholung: '+ab, 'https://arioniza.github.io/volentas/mitarbeiter.html?t='+da.token, '');
+    } else fehler++;
+  }
   for(var i=0;i<stopps.length;i++){
     var t={abholort:ab, lieferort:stopps[i], ware:ware, abrechnung:abr, stopp:i+1, stopps:stopps.length};
     var d={rechnung_id:o.id, kunde:o.kunde, token:genToken(), datum:'', art:'transport', transport:t,
@@ -1594,8 +1609,8 @@ async function baSenden(){
     zeilen.push('https://arioniza.github.io/volentas/mitarbeiter.html?t='+d.token,'');
   }
   b.disabled=false; b.textContent='🔗 Link erstellen';
-  if(fehler===stopps.length){ alert('Fehler beim Erstellen der Links.\n\nWurde das Transport-SQL (supabase-transport.sql) in Supabase schon ausgeführt?'); return; }
-  if(fehler) alert('Achtung: '+fehler+' von '+stopps.length+' Links konnten nicht erstellt werden. Bitte für die fehlenden Stopps nochmals senden.');
+  if(fehler===total){ alert('Fehler beim Erstellen der Links. Bitte nochmals versuchen.'); return; }
+  if(fehler) alert('Achtung: '+fehler+' von '+total+' Links konnten nicht erstellt werden. Bitte für die fehlenden nochmals senden.');
   baErgebnis(zeilen.join('\n').trim());
 }
 function baErgebnis(text){
@@ -1720,7 +1735,8 @@ function pdfTransport(d){
     return l.length*sz*0.35*1.4;
   }
   try{ pdf.addImage(LOGO,'PNG',ml,9,66,23); }catch(e){}
-  t('TRANSPORTBESTÄTIGUNG',W-ml,20,14,G,'right',true);
+  var abh=(tr.typ==='abholung');
+  t(abh?'ABHOLBESTÄTIGUNG':'TRANSPORTBESTÄTIGUNG',W-ml,20,14,G,'right',true);
   var y=54;
   t('RECHNUNGS-NR.',ml,y,8,LT); t('DATUM',col2,y,8,LT);
   t(d.rechnung_id||'',ml,y+7,12,G,'left',true); t(d.datum||'',col2,y+7,10,DK);
@@ -1729,10 +1745,15 @@ function pdfTransport(d){
   t(d.kunde||'',ml,y+7,11,DK,'left',true);
   if(tr.stopps>1){ t('LIEFERSTOPP',col2,y,8,LT); t(tr.stopp+' von '+tr.stopps,col2,y+7,11,G,'left',true); }
   y+=18;
-  t('ABHOLORT / START',ml,y,8,LT); t('LIEFERORT',col2,y,8,LT);
-  var h1=block(tr.abholort,ml,y+7,W-ml-col2-5,10.5,true);
-  var h2=block(tr.lieferort,col2,y+7,W-ml-col2,10.5,true);
-  y+=Math.max(h1,h2)+10;
+  if(abh){
+    t('ABHOLORT',ml,y,8,LT);
+    y+=block(tr.abholort,ml,y+7,W-ml*2,10.5,true)+10;
+  } else {
+    t('ABHOLORT / START',ml,y,8,LT); t('LIEFERORT',col2,y,8,LT);
+    var h1=block(tr.abholort,ml,y+7,W-ml-col2-5,10.5,true);
+    var h2=block(tr.lieferort,col2,y+7,W-ml-col2,10.5,true);
+    y+=Math.max(h1,h2)+10;
+  }
   t('WARE',ml,y,8,LT);
   y+=block(tr.ware,ml,y+7,W-ml*2,10,true)+10;
   // Zeiten und Kilometer
@@ -1752,7 +1773,7 @@ function pdfTransport(d){
   if(y>215){ pdf.addPage(); y=20; }
   ln(ml,y,W-ml,y,[220,238,220],0.5); y+=8;
   t('UNTERSCHRIFTEN',ml,y,8,LT,'left',true); y+=8;
-  t('Empfänger',ml,y,8,LT);
+  t(abh?'Übergeber':'Empfänger',ml,y,8,LT);
   t(d.kunde_name||'',ml,y+6,10,DK,'left',true);
   if(d.unterschrift){ try{ pdf.addImage(d.unterschrift,'PNG',ml,y+10,70,25); }catch(e){} }
   t('Fahrer',ml+90,y,8,LT);
@@ -1760,10 +1781,10 @@ function pdfTransport(d){
   if(d.mitarbeiter_unterschrift){ try{ pdf.addImage(d.mitarbeiter_unterschrift,'PNG',ml+90,y+10,70,25); }catch(e){} }
   y+=38;
   ln(ml,y,W-ml,y,[220,238,220],0.5); y+=6;
-  t('Mit der Unterschrift bestätigt der Empfänger den Erhalt der oben genannten Ware.',ml,y,8,LT);
+  t(abh?'Mit der Unterschrift bestätigt der Übergeber die Übergabe der oben genannten Ware an die Volentas GmbH.':'Mit der Unterschrift bestätigt der Empfänger den Erhalt der oben genannten Ware.',ml,y,8,LT);
   fill(0,H-12,W,12,G);
   t('Volentas GmbH | Leimbachstrasse 215 | 8041 Zürich | Tel. 044 543 58 86',W/2,H-5,7,[200,230,210],'center');
-  pdf.save('Transportbestaetigung_'+(d.rechnung_id||d.id)+(tr.stopps>1?'_Stopp'+tr.stopp:'')+'.pdf');
+  pdf.save((abh?'Abholbestaetigung_':'Transportbestaetigung_')+(d.rechnung_id||d.id)+(tr.stopps>1?'_Stopp'+tr.stopp:'')+'.pdf');
 }
 
 async function bLoeschen(id){
@@ -1814,7 +1835,7 @@ async function bInit(){
       html+='<tr>'
         +'<td class="inr">'+escH(r.rechnung_id||'')+'</td>'
         +'<td>'+escH(r.kunde||'')+'</td>'
-        +'<td style="color:var(--tm);font-size:13px">'+(r.art==='transport'?'🚚 <b>Transport</b> · ':'')+escH(r.objekt||'')+'</td>'
+        +'<td style="color:var(--tm);font-size:13px">'+(r.art==='transport'?((r.transport&&r.transport.typ==='abholung')?'📦 <b>Abholung</b> · ':'🚚 <b>Transport</b> · '):'')+escH(r.objekt||'')+'</td>'
         +'<td style="color:var(--tl)">'+escH(r.datum||'—')+'</td>'
         +'<td style="font-size:18px">'+bew+'</td>'
         +'<td>'+sig+'</td>'
