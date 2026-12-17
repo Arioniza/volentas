@@ -706,8 +706,9 @@ body{font-family:'DM Sans',sans-serif;background:#f4f7f4;color:var(--td);min-hei
     <div class="br"><button class="btn bto" onclick="baSchliessen()">Abbrechen</button><button class="btn btp" id="ba-ok" onclick="baSenden()">🔗 Link erstellen</button></div>
     </div>
     <div id="ba-ergebnis" style="display:none;">
-      <div class="fgrp"><label>Diese Nachricht per WhatsApp an den Fahrer schicken</label><textarea id="ba-text" style="min-height:220px;font-size:13px;" readonly></textarea></div>
-      <div class="br"><button class="btn bto" onclick="baSchliessen()">Schliessen</button><button class="btn btp" onclick="baKopieren()">📋 Kopieren</button></div>
+      <div class="fgrp" style="margin-bottom:.75rem;"><label>Links einzeln kopieren</label><div id="ba-links"></div></div>
+      <div class="fgrp"><label>Oder die ganze Nachricht</label><textarea id="ba-text" style="min-height:120px;font-size:13px;" readonly></textarea></div>
+      <div class="br"><button class="btn bto" onclick="baSchliessen()">Schliessen</button><button class="btn btp" onclick="baKopieren()">📋 Ganze Nachricht kopieren</button></div>
     </div>
   </div>
 </div>
@@ -1617,7 +1618,26 @@ function baErgebnis(text){
   el('ba-form').style.display='none';
   el('ba-ergebnis').style.display='block';
   el('ba-text').value=text;
-  baKopieren(true);
+  // Pro Link eine Zeile mit eigenem Kopieren-Knopf (Beschriftung = Zeile davor)
+  var z=text.split('\n'), html='', links=[];
+  z.forEach(function(l,i){
+    if(l.indexOf('https://')!==0) return;
+    var lab=(i>0&&z[i-1]&&z[i-1].indexOf('https://')!==0)?z[i-1]:'Link';
+    links.push(l);
+    html+='<div style="display:flex;align-items:center;gap:8px;justify-content:space-between;padding:8px 10px;border:1px solid var(--gb);border-radius:8px;margin-bottom:6px;">'
+      +'<span style="font-size:13px;">'+escH(lab)+'</span>'
+      +'<button class="btn bto" style="padding:6px 10px;font-size:13px;white-space:nowrap;" data-link="'+escH(l)+'" onclick="baLinkKopieren(this)">📋 Link kopieren</button></div>';
+  });
+  el('ba-links').innerHTML=html;
+  // Bei nur einem Link gleich diesen kopieren
+  if(links.length===1) navigator.clipboard.writeText(links[0]).catch(function(){});
+}
+function baLinkKopieren(btn){
+  var l=btn.getAttribute('data-link');
+  var alt=btn.textContent;
+  navigator.clipboard.writeText(l).then(function(){
+    btn.textContent='✓ Kopiert'; setTimeout(function(){ btn.textContent=alt; },2000);
+  }).catch(function(){ prompt('Link kopieren:', l); });
 }
 function baKopieren(still){
   var tx=el('ba-text').value;
@@ -1841,6 +1861,7 @@ async function bInit(){
         +'<td>'+sig+'</td>'
         +'<td style="white-space:nowrap">'
         +(hasSig?'<button class="btd" onclick="bPdf(this.dataset.id)" data-id="'+r.id+'" style="margin-right:4px;">⬇ PDF</button>':'')
+        +(!hasSig&&r.token?'<button class="btd" onclick="baLinkKopieren(this)" data-link="https://arioniza.github.io/volentas/mitarbeiter.html?t='+escH(r.token)+'" style="margin-right:4px;">🔗 Link</button>':'')
         +'<button class="btd" onclick="bLoeschen(this.dataset.id)" data-id="'+r.id+'">✕</button>'
         +'</td>'
         +'</tr>';
